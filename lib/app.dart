@@ -7,6 +7,7 @@ import 'core/router.dart';
 import 'data/local/cargo_dao.dart';
 import 'data/local/session_storage.dart';
 import 'data/local/user_dao.dart';
+import 'providers/admin_cargo_provider.dart';
 import 'providers/auth_provider.dart';
 import 'providers/cargo_provider.dart';
 
@@ -27,26 +28,33 @@ class CargoApp extends StatefulWidget {
 class _CargoAppState extends State<CargoApp> {
   late final AuthProvider _auth;
   late final CargoProvider _cargos;
+  late final AdminCargoProvider _admin;
   late final GoRouter _router;
 
   @override
   void initState() {
     super.initState();
-    _cargos = CargoProvider(CargoDao(widget.database));
+    final cargoDao = CargoDao(widget.database);
+    _cargos = CargoProvider(cargoDao);
+    _admin = AdminCargoProvider(cargoDao);
     _auth = AuthProvider(UserDao(widget.database), widget.sessionStorage)
       ..addListener(_syncUser)
       ..restore();
     _router = createRouter(_auth); // build() дотор биш, нэг удаа
   }
 
-  // Нэвтрэх, гарах бүрт ачааны жагсаалтыг тухайн хүнд холбоно
-  void _syncUser() => _cargos.bind(_auth.user);
+  // Нэвтрэх, гарах бүрт жагсаалтуудыг тухайн хүнд холбоно
+  void _syncUser() {
+    _cargos.bind(_auth.user);
+    _admin.bind(_auth.user);
+  }
 
   @override
   void dispose() {
     _router.dispose();
     _auth.dispose();
     _cargos.dispose();
+    _admin.dispose();
     super.dispose();
   }
 
@@ -55,6 +63,7 @@ class _CargoAppState extends State<CargoApp> {
     providers: [
       ChangeNotifierProvider.value(value: _auth),
       ChangeNotifierProvider.value(value: _cargos),
+      ChangeNotifierProvider.value(value: _admin),
     ],
     child: MaterialApp.router(
       title: 'Карго',

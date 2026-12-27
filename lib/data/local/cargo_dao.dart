@@ -79,7 +79,13 @@ class CargoDao {
   }
 
   Future<Cargo?> findById(int id) async {
-    final rows = await _db.query('cargos', where: 'id = ?', whereArgs: [id]);
+    final rows = await _db.rawQuery(
+      '''
+      SELECT c.*, u.name AS owner_name, u.phone AS owner_phone
+      FROM cargos c JOIN users u ON u.id = c.user_id
+      WHERE c.id = ?''',
+      [id],
+    );
     return rows.isEmpty ? null : Cargo.fromMap(rows.first);
   }
 
@@ -92,6 +98,77 @@ class CargoDao {
     );
     return rows.map(StatusEvent.fromMap).toList();
   }
+
+  // Админ: трак код эсвэл утсаар хайж, төлвөөр шүүнэ
+  Future<List<Cargo>> search({String query = '', CargoStatus? status}) {
+    final where = <String>[];
+    final args = <Object>[];
+    final q = normalizeTrackCode(query);
+    if (q.isNotEmpty) {
+      where.add('(instr(c.track_code, ?) > 0 OR instr(u.phone, ?) > 0)');
+      args.addAll([q, q]);
+    }
+    if (status != null) {
+      where.add('c.status = ?');
+      args.add(status.name);
+    }
+    final condition = where.isEmpty ? '' : 'WHERE ${where.join(' AND ')}';
+    return _db
+        .rawQuery('''
+      SELECT c.*, u.name AS owner_name, u.phone AS owner_phone
+      FROM cargos c JOIN users u ON u.id = c.user_id
+      $condition
+      ORDER BY c.created_at DESC, c.id DESC''', args)
+        .then((rows) => rows.map(Cargo.fromMap).toList());
+  }
+
+  // Төлөв тус бүрд хэдэн ачаа байгаа
+  Future<Map<CargoStatus, int>> countByStatus() async {
+    final rows = await _db.rawQuery(
+      'SELECT status, COUNT(*) AS n FROM cargos GROUP BY status',
+    );
+    return {
+      for (final row in rows)
+        CargoStatus.values.byName(row['status'] as String): row['n'] as int,
+    };
+  }
+
+  // Зөвхөн Агуулахад ирсэн төлөвт. Үнэ автоматаар бодогдоно
+  Future<void> setWeight(int id, double weightKg) async {
+    if (!(weightKg > 0 && weightKg <= maxWeightKg)) {
+      throw const CargoRuleException('Жин 0-ээс их, 1000 кг хүртэл байна');
+    }
+    final count = await _db.update(
+      'cargos',
+      {'weight_kg': weightKg, 'price': calculatePrice(weightKg)},
+      where: 'id = ? AND status = ?',
+      whereArgs: [id, CargoStatus.arrivedWarehouse.name],
+    );
+    if (count == 0) {
+      throw const CargoRuleException(
+        'Жинг зөвхөн «Агуулахад ирсэн» төлөвт бүртгэнэ',
+      );
+    }
+  }
+
+  // Төлөв ба түүхийг нэг transaction-д бичнэ
+  Future<void> advance(int id) => _db.transaction((txn) async {
+    final rows = await txn.query('cargos', where: 'id = ?', whereArgs: [id]);
+    if (rows.isEmpty) throw const CargoRuleException('Ачаа олдсонгүй');
+    final cargo = Cargo.fromMap(rows.first);
+    final next = advanceStatus(cargo.status, weightKg: cargo.weightKg);
+    await txn.update(
+      'cargos',
+      {'status': next.name},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    await txn.insert('status_history', {
+      'cargo_id': id,
+      'status': next.name,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+  });
 
   // Давхар трак кодын алдааг ойлгомжтой мессеж болгоно
   Future<T> _guardUnique<T>(Future<T> Function() action) async {

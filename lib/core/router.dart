@@ -11,6 +11,8 @@ import '../screens/register_screen.dart';
 import '../screens/cargo_detail_screen.dart';
 import '../screens/cargo_form_screen.dart';
 
+import '../screens/admin_cargo_screen.dart';
+
 String? redirectFor({
   required bool isRestoring,
   required AppUser? user,
@@ -56,6 +58,10 @@ GoRouter createRouter(AuthProvider auth) => GoRouter(
       builder: (_, state) => CargoFormScreen(cargoId: _idOf(state)),
     ),
     GoRoute(path: '/admin', builder: (_, _) => const AdminHomeScreen()),
+    GoRoute(
+      path: '/admin/cargo/:id',
+      builder: (_, state) => AdminCargoScreen(cargoId: _idOf(state)),
+    ),
   ],
 );
 
