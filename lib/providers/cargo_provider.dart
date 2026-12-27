@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../core/cargo_rules.dart';
+import '../data/firebase/cloud_repository.dart';
 import '../data/local/cargo_dao.dart';
 import '../models/app_user.dart';
 import '../models/cargo.dart';
@@ -8,10 +11,11 @@ import '../models/cargo_status.dart';
 
 typedef CargoDetail = ({Cargo cargo, List<StatusEvent> history});
 
-// Нэвтэрсэн хэрэглэгчийн ачаа
+// Нэвтэрсэн хэрэглэгчийн өөрийн ачаа
 class CargoProvider extends ChangeNotifier {
-  CargoProvider(this._dao);
+  CargoProvider(this._dao, [this._cloud]);
   final CargoDao _dao;
+  final CloudRepository? _cloud;
 
   int? _userId;
   List<Cargo> _items = [];
@@ -72,26 +76,39 @@ class CargoProvider extends ChangeNotifier {
     return (cargo: cargo, history: await _dao.historyOf(id));
   }
 
-  Future<String?> add(String trackCode, String description) => _change(
-    (userId) => _dao.add(
-      userId: userId,
-      trackCode: trackCode,
-      description: description,
-    ),
-  );
+  // Амжилттай бол null, үгүй бол алдааны мессеж
+
+  Future<String?> add(String trackCode, String description) =>
+      _change((userId) async {
+        final id = await _dao.add(
+          userId: userId,
+          trackCode: trackCode,
+          description: description,
+        );
+        final cargo = await _dao.findById(id);
+        if (cargo != null) unawaited(_cloud?.createCargo(cargo));
+      });
 
   Future<String?> update(int id, String trackCode, String description) =>
-      _change(
-        (userId) => _dao.update(
+      _change((userId) async {
+        final before = await _dao.findById(id);
+        await _dao.update(
           id: id,
           userId: userId,
           trackCode: trackCode,
           description: description,
-        ),
-      );
+        );
+        final after = await _dao.findById(id);
+        if (before != null && after != null) {
+          unawaited(_cloud?.updateCargo(before, after));
+        }
+      });
 
-  Future<String?> delete(int id) =>
-      _change((userId) => _dao.delete(id: id, userId: userId));
+  Future<String?> delete(int id) => _change((userId) async {
+    final cargo = await _dao.findById(id);
+    await _dao.delete(id: id, userId: userId);
+    if (cargo != null) unawaited(_cloud?.deleteCargo(cargo));
+  });
 
   Future<String?> _change(Future<void> Function(int userId) action) async {
     final userId = _userId;

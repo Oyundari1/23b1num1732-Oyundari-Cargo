@@ -1,0 +1,72 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isMe(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return request.auth != null
+        && get(/databases/$(database)/documents/users/$(request.auth.uid))
+             .data.role == 'admin';
+    }
+
+    match /users/{uid} {
+      allow read: if isMe(uid) || isAdmin();
+      
+      allow create: if isMe(uid)
+        && request.resource.data.keys().hasOnly(['name', 'phone', 'role'])
+        && request.resource.data.role == 'customer'
+        && request.auth.token.email
+             == request.resource.data.phone + '@cargo.app';
+      allow update, delete: if false;
+    }
+
+    match /cargos/{code} {
+      function changed() {
+        return request.resource.data.diff(resource.data).affectedKeys();
+      }
+
+      function nextOf(status) {
+        return {
+          'registered': 'arrivedWarehouse',
+          'arrivedWarehouse': 'inTransit',
+          'inTransit': 'arrivedUb',
+          'arrivedUb': 'delivered'
+        }[status];
+      }
+
+      function isWeighing() {
+        return changed().hasOnly(['weightKg', 'price'])
+          && resource.data.status == 'arrivedWarehouse'
+          && request.resource.data.weightKg > 0
+          && request.resource.data.weightKg <= 1000;
+      }
+
+      function isNextStep() {
+        return changed().hasOnly(['status', 'history'])
+          && request.resource.data.status == nextOf(resource.data.status)
+          && (request.resource.data.status != 'inTransit'
+              || resource.data.get('weightKg', 0) > 0);
+      }
+
+      allow read: if isMe(resource.data.ownerUid) || isAdmin();
+
+      allow create: if isMe(request.resource.data.ownerUid)
+        && code.matches('^[A-Z0-9]{8,20}$')
+        && request.resource.data.status == 'registered'
+        && request.resource.data.keys().hasOnly(
+             ['ownerUid', 'trackCode', 'description', 'status',
+              'createdAt', 'history']);
+
+      allow update: if (isAdmin() && (isWeighing() || isNextStep()))
+        || (isMe(resource.data.ownerUid)
+            && resource.data.status == 'registered'
+            && changed().hasOnly(['description']));
+
+      allow delete: if isMe(resource.data.ownerUid)
+        && resource.data.status == 'registered';
+    }
+  }
+}

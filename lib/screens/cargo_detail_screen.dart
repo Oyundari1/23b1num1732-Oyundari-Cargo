@@ -3,9 +3,9 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../core/formatters.dart';
-import '../models/cargo_status.dart';
 import '../providers/cargo_provider.dart';
 import '../widgets/message_view.dart';
+import '../widgets/status_timeline.dart';
 
 class CargoDetailScreen extends StatefulWidget {
   const CargoDetailScreen({super.key, required this.cargoId});
@@ -21,7 +21,7 @@ class _CargoDetailScreenState extends State<CargoDetailScreen> {
   @override
   void initState() {
     super.initState();
-    _detail = _load();
+    _detail = _load(); // build() дотор биш
   }
 
   Future<CargoDetail> _load() =>
@@ -107,11 +107,7 @@ class _CargoDetailScreenState extends State<CargoDetailScreen> {
           trailing: Text(formatPrice(cargo.price)),
         ),
         const Divider(),
-        for (final status in CargoStatus.values)
-          _buildStatusRow(
-            status,
-            history.where((e) => e.status == status).firstOrNull?.createdAt,
-          ),
+        StatusTimeline(history: history),
         if (cargo.status.canEdit) ...[
           const SizedBox(height: 16),
           FilledButton.icon(
@@ -119,6 +115,7 @@ class _CargoDetailScreenState extends State<CargoDetailScreen> {
             icon: const Icon(Icons.edit),
             label: const Text('Засах'),
           ),
+          const SizedBox(height: 8),
           OutlinedButton.icon(
             onPressed: _delete,
             icon: const Icon(Icons.delete_outline),
@@ -128,13 +125,4 @@ class _CargoDetailScreenState extends State<CargoDetailScreen> {
       ],
     );
   }
-
-  Widget _buildStatusRow(CargoStatus status, DateTime? date) => ListTile(
-    dense: true,
-    leading: Icon(
-      date == null ? Icons.radio_button_unchecked : Icons.check_circle,
-    ),
-    title: Text(status.label),
-    trailing: Text(date == null ? '—' : formatDate(date)),
-  );
 }

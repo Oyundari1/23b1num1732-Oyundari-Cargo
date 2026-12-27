@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:sqflite/sqflite.dart';
 
 import 'core/router.dart';
+import 'data/firebase/cloud_repository.dart';
 import 'data/local/cargo_dao.dart';
 import 'data/local/session_storage.dart';
 import 'data/local/user_dao.dart';
@@ -11,15 +12,19 @@ import 'providers/admin_cargo_provider.dart';
 import 'providers/auth_provider.dart';
 import 'providers/cargo_provider.dart';
 
+import 'core/theme.dart';
+
 class CargoApp extends StatefulWidget {
   const CargoApp({
     super.key,
     required this.database,
     required this.sessionStorage,
+    this.cloud,
   });
 
   final Database database;
   final SessionStorage sessionStorage;
+  final CloudRepository? cloud; // Firebase-гүй үед null
 
   @override
   State<CargoApp> createState() => _CargoAppState();
@@ -35,11 +40,16 @@ class _CargoAppState extends State<CargoApp> {
   void initState() {
     super.initState();
     final cargoDao = CargoDao(widget.database);
-    _cargos = CargoProvider(cargoDao);
-    _admin = AdminCargoProvider(cargoDao);
-    _auth = AuthProvider(UserDao(widget.database), widget.sessionStorage)
-      ..addListener(_syncUser)
-      ..restore();
+    _cargos = CargoProvider(cargoDao, widget.cloud);
+    _admin = AdminCargoProvider(cargoDao, widget.cloud);
+    _auth =
+        AuthProvider(
+            UserDao(widget.database),
+            widget.sessionStorage,
+            widget.cloud,
+          )
+          ..addListener(_syncUser)
+          ..restore();
     _router = createRouter(_auth); // build() дотор биш, нэг удаа
   }
 
@@ -68,9 +78,8 @@ class _CargoAppState extends State<CargoApp> {
     child: MaterialApp.router(
       title: 'Карго',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigo),
-      ),
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
       routerConfig: _router,
     ),
   );

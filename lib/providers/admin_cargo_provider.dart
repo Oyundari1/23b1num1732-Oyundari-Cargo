@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../core/cargo_rules.dart';
+import '../data/firebase/cloud_repository.dart';
 import '../data/local/cargo_dao.dart';
 import '../models/app_user.dart';
 import '../models/cargo.dart';
@@ -10,8 +11,9 @@ import '../models/cargo_status.dart';
 import 'cargo_provider.dart' show CargoDetail;
 
 class AdminCargoProvider extends ChangeNotifier {
-  AdminCargoProvider(this._dao);
+  AdminCargoProvider(this._dao, [this._cloud]);
   final CargoDao _dao;
+  final CloudRepository? _cloud;
 
   bool _isActive = false;
   List<Cargo> _items = [];
@@ -93,10 +95,18 @@ class AdminCargoProvider extends ChangeNotifier {
   }
 
   // Амжилттай бол null, үгүй бол алдааны мессеж
-  Future<String?> setWeight(int id, double weightKg) =>
-      _change(() => _dao.setWeight(id, weightKg));
 
-  Future<String?> advance(int id) => _change(() => _dao.advance(id));
+  Future<String?> setWeight(int id, double weightKg) => _change(() async {
+    await _dao.setWeight(id, weightKg);
+    final cargo = await _dao.findById(id);
+    if (cargo != null) unawaited(_cloud?.saveWeight(cargo));
+  });
+
+  Future<String?> advance(int id) => _change(() async {
+    await _dao.advance(id);
+    final cargo = await _dao.findById(id);
+    if (cargo != null) unawaited(_cloud?.saveStatus(cargo));
+  });
 
   Future<String?> _change(Future<void> Function() action) async {
     if (!_isActive) return 'Зөвхөн админ хийх боломжтой';
